@@ -15,16 +15,15 @@ from pathlib import Path
 
 import UnityPy
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I drops the script dir
+from tsvio import write_tsv  # noqa: E402
+
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = Path(__file__).resolve().parent.parent
 GAME = Path(r"D:\Games\SteamLibrary\steamapps\common\Disco Elysium\disco_Data")
 BUNDLES = "StreamingAssets/AssetBundles/Windows/"
 FILES = [BUNDLES + "lockits/german", BUNDLES + "images/german", BUNDLES + "fonts/english", BUNDLES + "collage/shared",
          "resources.assets", "level0", "level2", "il2cpp_data/Metadata/global-metadata.dat"]
-
-
-def esc(s):
-    return s.replace("\\", "\\\\").replace("\n", "\n").replace("\r", "\r").replace("\t", "\t")
 
 
 def main():
@@ -50,9 +49,7 @@ def main():
             n = o.read().m_Name
             if n in names:
                 terms = o.read_typetree()["mSource"]["mTerms"]
-                with open(out / names[n], "w", encoding="utf-8", newline="\n") as f:
-                    for t in terms:
-                        f.write(f"{t['Term']}\t{esc(t['Languages'][0] if t['Languages'] else '')}\n")
+                write_tsv(out / names[n], {t["Term"]: t["Languages"][0] if t["Languages"] else "" for t in terms})
                 print(f"  {names[n]}: {len(terms)} terms, {(out / names[n]).stat().st_size:,} bytes")
 
 
