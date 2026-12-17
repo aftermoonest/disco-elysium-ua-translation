@@ -29,7 +29,7 @@ You are working for Oleksii. Talk to him in Ukrainian. Code, file names and comm
 ## What the mod changes (8 files, relative to disco_Data)
 | File | Kind | How it is made |
 |---|---|---|
-| `resources.assets` | patch | `tools/patch_skill_labels.py` (character-sheet skill names) |
+| `resources.assets` | patch | `tools/patch_skill_labels.py` (character-sheet skill names), then `tools/patch_language_name.py` (language menu shows "Українська" instead of "Deutsch") |
 | `level0` | patch | `tools/patch_splash_fontsize.py ... 80` (startup "LOADING" size) |
 | `level2` | patch | `tools/patch_int_label.py` (INT label font PPtr) |
 | `il2cpp_data/Metadata/global-metadata.dat` | patch | `tools/patch_metadata_literal.py ... "WIRD GELADEN" "ЗАВАНТАЖЕННЯ"` |
@@ -60,7 +60,8 @@ You are working for Oleksii. Talk to him in Ukrainian. Code, file names and comm
    `fonts/english` to `work/original_build26155564/` for the checks below.
 4. **Patched files** into `work/snapshot/2026-12-17/` (same relative paths as in the table):
    ```
-   python -I tools/patch_skill_labels.py   work/backup/resources.assets            work/snapshot/2026-12-17/resources.assets
+   python -I tools/patch_skill_labels.py   work/backup/resources.assets            work/tmp/resources_skills.assets
+   python -I tools/patch_language_name.py  work/tmp/resources_skills.assets        work/snapshot/2026-12-17/resources.assets
    python -I tools/patch_splash_fontsize.py work/backup/level/level0              work/snapshot/2026-12-17/level0 80
    python -I tools/patch_int_label.py      work/backup/level2                      work/snapshot/2026-12-17/level2
    python -I tools/patch_metadata_literal.py work/backup/metadata/global-metadata.dat work/snapshot/2026-12-17/il2cpp_data/Metadata/global-metadata.dat "WIRD GELADEN" "ЗАВАНТАЖЕННЯ"
@@ -87,10 +88,11 @@ You are working for Oleksii. Talk to him in Ukrainian. Code, file names and comm
    ```
    python -I tools/test_installer.py
    python -I tools/test_game_update.py
+   python -I tools/test_language_name.py work/backup/resources.assets
    ```
-   Both must print ALL PASSED. `test_installer.py` builds a throw-away game in `work/testgame/` from `work/backup`
+   All must print ALL PASSED. `test_installer.py` builds a throw-away game in `work/testgame/` from `work/backup`
    + the old release bundles; if it fails only because of that release-folder assumption, fix the test, not the installer.
 8. **Hand over.** Tell Oleksii (in Ukrainian, briefly): what the update changed, what you patched, any untranslated new
    lines, test results, and where the zips are. Real-game test is his: unzip the windows zip, run the exe, Install,
-   choose Deutsch in the game, check main menu, a dialogue, character sheet skill names, the ІНТЕЛЕКТ label, the
+   choose "Українська" in the game's language menu (it is the German slot), check main menu, a dialogue, character sheet skill names, the ІНТЕЛЕКТ label, the
    startup loading text and Collage mode. Releasing v1.1 (GitHub Release + Nexus) only after he says so.
