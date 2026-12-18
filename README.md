@@ -3,8 +3,8 @@
 Інструменти й інсталятор українського перекладу **Disco Elysium — The Final Cut**.
 Tools and installer for the Ukrainian translation of **Disco Elysium — The Final Cut**.
 
-Переклад підміняє німецьку мову гри (у налаштуваннях гри обирається **Deutsch**).
-The translation replaces the game's German language slot (choose **Deutsch** in the game settings).
+Переклад підміняє німецьку мову гри (з версії 1.1 цей пункт у налаштуваннях гри називається **Українська**, у 1.0 — **Deutsch**).
+The translation replaces the game's German language slot (from version 1.1 that entry is called **Українська** in the game settings; in 1.0 it is **Deutsch**).
 
 ## Для гравців / For players
 Готові збірки інсталятора (Windows `.exe` і архів для Mac / Linux / Steam Deck) завантажуйте зі сторінки перекладу на Nexus Mods.

@@ -1,7 +1,7 @@
 # Disco Elysium — Ukrainian translation: installer
 
 This installer adds the Ukrainian translation to Disco Elysium — The Final Cut. The translation **replaces the German
-language slot** of the game, so after installing you must choose **Deutsch** in the game's language settings.
+language slot** of the game, so after installing you must choose **Українська** in the game's language settings (from version 1.1 the German entry is renamed; in 1.0 it is still called **Deutsch**).
 
 The installer:
 - checks that your game version is supported (by file checksums);
@@ -49,7 +49,7 @@ If the window does not open (no `python3-tk`), use text mode: `python3 installer
    If the installer says "Unknown game version", see below.
 
 ## After installing
-Start the game and choose **Deutsch** in the language settings. All text will be in Ukrainian.
+Start the game and choose **Українська** in the language settings (in version 1.0: **Deutsch**). All text will be in Ukrainian.
 
 ## Removing
 Run the installer and click **Remove (restore original)**. The backups are put back and the `_ua_backup` folder disappears.
@@ -83,7 +83,7 @@ Verify the game files in Steam (see above), then install through the installer.
 
 **Steam updated the game or "verified files"**: the translation may be gone. Install it again.
 
-**Squares or German text**: make sure Deutsch is chosen in the game settings, and report where exactly you see it (a screenshot helps).
+**Squares or German text**: make sure Українська (Deutsch in version 1.0) is chosen in the game settings, and report where exactly you see it (a screenshot helps).
 
 ## For developers
 The package is the `installer.py` script plus a `package/` folder (`manifest.json`, `patches/*.bsdiff`, `data/`). The installer

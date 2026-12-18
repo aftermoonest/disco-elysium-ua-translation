@@ -53,6 +53,11 @@ T = {
         "state_installed": "Переклад встановлено (версія {0}).",
         "state_installed_old": "Переклад встановлено, але інша версія ({0}). Доступне оновлення до {1}.",
         "state_partial": "Гра у проміжному стані (частина файлів змінена). Встановлення виправить це.",
+        "state_updated": "Гру оновлено: ці файли тепер нової версії, під яку переклад ще не зібрано: {0}. Нічого не змінено.",
+        "state_updated_help": "Ця версія перекладу підходить лише для попередньої версії гри. Дочекайтеся оновлення перекладу.\n"
+                              "Щоб грати без перекладу, натисніть «Видалити» (оновлені грою файли залишаться як є) або перевірте "
+                              "цілісність файлів у Steam (Властивості → Інстальовані файли).",
+        "keep_updated": "Залишаю як є (файл оновлено грою): {0}",
         "state_nobackup": "Файли гри вже містять переклад, але резервної копії інсталятора немає (мод ставили вручну). "
                           "Щоб встановити чи видалити через інсталятор, спочатку перевірте цілісність файлів у Steam "
                           "(Властивості → Інстальовані файли), потім запустіть інсталятор знову.",
@@ -64,7 +69,7 @@ T = {
         "restore": "Відновлення: {0}",
         "delete": "Видалення: {0}",
         "verify_fail": "Помилка перевірки: {0}. Зміни скасовано.",
-        "done_install": "Готово! Тепер запустіть гру й оберіть мову Deutsch у налаштуваннях.",
+        "done_install": "Готово! Тепер запустіть гру й оберіть мову «Українська» у налаштуваннях (це місце німецької).",
         "done_remove": "Готово. Оригінальні файли повернуто.",
         "nothing_to_remove": "Переклад не встановлено (немає резервної копії) — нічого видаляти.",
         "confirm": "Продовжити? [y/N] ",
@@ -95,6 +100,11 @@ T = {
         "state_installed": "Translation is installed (version {0}).",
         "state_installed_old": "Translation is installed, but a different version ({0}). Update to {1} is available.",
         "state_partial": "Game is in an intermediate state (some files are modified). Installing will fix that.",
+        "state_updated": "The game was updated: these files are now a newer version this translation was not built for: {0}. Nothing was changed.",
+        "state_updated_help": "This translation version only fits the previous game version. Please wait for a translation update.\n"
+                              "To play without the translation, press Remove (files updated by the game are kept) or verify the "
+                              "game files in Steam (Properties → Installed files).",
+        "keep_updated": "Keeping as is (updated by the game): {0}",
         "state_nobackup": "The game files already contain the translation, but there is no installer backup (installed by hand). "
                           "To install or remove it with this tool, first verify the game files in Steam "
                           "(Properties → Installed files), then run the installer again.",
@@ -106,7 +116,7 @@ T = {
         "restore": "Restore: {0}",
         "delete": "Delete: {0}",
         "verify_fail": "Verification failed: {0}. Changes were rolled back.",
-        "done_install": "Done! Now start the game and choose Deutsch (German) in the game settings.",
+        "done_install": "Done! Now start the game and choose Українська in the game settings (it replaces the German entry).",
         "done_remove": "Done. Original files were restored.",
         "nothing_to_remove": "Translation is not installed (no backup) — nothing to remove.",
         "confirm": "Continue? [y/N] ",
@@ -347,6 +357,7 @@ class Engine:
         self.variants = [Variant(v) for v in self.manifest["variants"]]
         self.check_running = check_running
         self.backup_dir = self.game_dir / BACKUP_DIRNAME
+        self.updated_files = []  # patch-kind files the game replaced with a version we do not know (filled by analyse)
 
     # ---- helpers
     def _say(self, key, *args):
@@ -366,7 +377,14 @@ class Engine:
         return [self.backup_dir / f["path"], data_dir / f["path"]]
 
     def analyse(self):
-        """Return (variant, per-file info) for the first variant that matches, else (None, reason)."""
+        """Return (variant, per-file info) for the first variant that matches, else (None, None)."""
+        self.updated_files = []
+        # Hashes any variant knows for a path (several variants may cover the same data dir, one per game build).
+        known = {}
+        for v in self.variants:
+            for f in v.files:
+                if f["kind"] == "patch":
+                    known.setdefault(f["path"], set()).update((f["orig"], f["new"]))
         for v in self.variants:
             data_dir = v.data_dir(self.game_dir)
             if data_dir is None:
@@ -375,6 +393,13 @@ class Engine:
             for f in v.files:
                 live = data_dir / f["path"]
                 entry = {"file": f, "live": live, "live_sha": sha256_file(live) if live.exists() else None, "orig_src": None}
+                if f["kind"] == "patch" and entry["live_sha"] not in (None, f["orig"], f["new"]):
+                    # Never rebuild from a backup of an OLDER game version over a newer file:
+                    # mixing files from two game builds breaks the game.
+                    if entry["live_sha"] not in known[f["path"]] and f["path"] not in self.updated_files:
+                        self.updated_files.append(f["path"])
+                    ok = False
+                    continue
                 if f["kind"] == "patch":
                     for cand in self._orig_candidates(data_dir, f):
                         if cand.exists() and sha256_file(cand) == f["orig"]:
@@ -393,6 +418,8 @@ class Engine:
             return "none", None, None
         v, info = self.analyse()
         if v is None:
+            if self.updated_files and self.backup_dir.exists():
+                return "updated", None, None
             return ("nobackup" if self._looks_installed() else "unknown"), None, None
         state = self.installed_state()
         done = all(e["live_sha"] == e["file"]["new"] for e in info)
@@ -411,6 +438,14 @@ class Engine:
             if data_dir and patched and all((data_dir / f["path"]).exists() and sha256_file(data_dir / f["path"]) == f["new"] for f in patched):
                 return True
         return False
+
+    @staticmethod
+    def _stale_backup(f, live_sha, bak, ours):
+        """True if the backup of `f` is not this build's original while the live file is the game's current original."""
+        if f["kind"] == "patch":
+            return live_sha == f["orig"] and sha256_file(bak) != f["orig"]
+        # replace-kind: no original hash in the manifest; a live file that is none of our bundles is the game's own
+        return live_sha is not None and live_sha not in ours and sha256_file(bak) != live_sha
 
     def collect_info(self):
         lines = [f"platform: {platform.platform()}", f"game dir: {self.game_dir}", f"package version: {self.manifest['mod_version']}"]
@@ -433,6 +468,8 @@ class Engine:
             raise RuntimeError(self.tr("game_running"))
         v, info = self.analyse()
         if v is None:
+            if self.updated_files and self.backup_dir.exists():
+                raise RuntimeError(self.tr("state_updated", ", ".join(self.updated_files)) + "\n" + self.tr("state_updated_help"))
             if self._looks_installed():
                 raise RuntimeError(self.tr("state_nobackup"))
             raise RuntimeError(self.tr("state_unknown") + "\n" + self.tr("state_unknown_help"))
@@ -450,19 +487,28 @@ class Engine:
                 raise RuntimeError(self.tr("verify_fail", f["path"]))
             todo.append((e, new))
         # 2) backups
+        old_state = self.installed_state()
+        ours = {f["new"] for x in self.variants for f in x.files}
+        ours.update(x.get("new") for x in (old_state or {}).get("files", []))
         files_state = []
         for e, new in todo:
             f, live = e["file"], e["live"]
             bak = self.backup_dir / f["path"]
             had_backup = bak.exists()
             created = not live.exists()
-            if not had_backup and not created:
+            if had_backup and not created and self._stale_backup(f, e["live_sha"], bak, ours):
+                # The backup is the original of ANOTHER game build (e.g. kept from before a Steam update) while the live
+                # file is the current game's own: replace it, or Remove would put old-build files back.
+                self._say("backup", f["path"])
+                if not self.dry:
+                    atomic_write(bak, live.read_bytes())
+            elif not had_backup and not created:
                 self._say("backup", f["path"])
                 if not self.dry:
                     bak.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(live, bak)
             files_state.append({"path": f["path"], "created": created and not had_backup,
-                                "backed_up": had_backup or not created})
+                                "backed_up": had_backup or not created, "new": f["new"]})
         # 3) write
         for e, new in todo:
             f, live = e["file"], e["live"]
@@ -476,8 +522,7 @@ class Engine:
             for e, new in todo:
                 if sha256_file(e["live"]) != e["file"]["new"]:
                     raise RuntimeError(self.tr("verify_fail", e["file"]["path"]))
-            old_state = self.installed_state()
-            prev = {x["path"]: x for x in (old_state or {}).get("files", [])}
+            prev ={x["path"]: x for x in (old_state or {}).get("files", [])}
             for x in files_state:  # keep earlier backup/created flags when updating over an older install
                 p = prev.get(x["path"])
                 if p:
@@ -496,8 +541,15 @@ class Engine:
             self.log(self.tr("nothing_to_remove"))
             return
         data_dir = self.game_dir / state["data_dir"]
+        ours = {f["path"]: f["new"] for v in self.variants for f in v.files}
         for x in state["files"]:
             live, bak = data_dir / x["path"], self.backup_dir / x["path"]
+            mod_sha = x.get("new") or ours.get(x["path"])
+            if live.exists() and mod_sha and sha256_file(live) != mod_sha:
+                # The game (e.g. a Steam update) replaced this file after we installed: the backup is from an older
+                # game version, so restoring it would break the game. Keep the game's file.
+                self._say("keep_updated", x["path"])
+                continue
             if x["backed_up"] and bak.exists():
                 self._say("restore", x["path"])
                 if not self.dry:
@@ -529,6 +581,8 @@ def describe(engine, tr):
         return tr("bad_dir", engine.game_dir)
     if st == "nobackup":
         return tr("state_nobackup")
+    if st == "updated":
+        return tr("state_updated", ", ".join(engine.updated_files)) + "\n" + tr("state_updated_help")
     if st == "unknown":
         return tr("state_unknown") + "\n" + tr("state_unknown_help")
     if st == "original":
