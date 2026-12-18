@@ -167,7 +167,9 @@ def main():
         files.append(entry)
 
     variants = [{"id": variant_id, "data_dirs": ["disco_Data"], "files": files}]
-    if (MAC_DIR / "report.json").exists():
+    if carry:
+        pass  # the macOS variant (and older Windows builds) come from the carried package
+    elif (MAC_DIR / "report.json").exists():
         variants.append(mac_variant(out, files, inst))
     else:
         print("!! work/mac_build/report.json not found: building WITHOUT the macOS variant")
