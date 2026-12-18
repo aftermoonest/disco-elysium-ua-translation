@@ -74,7 +74,7 @@ if len(sys.argv) > 1:
     src = Path(sys.argv[1])
     with tempfile.TemporaryDirectory() as td:
         dst = Path(td) / "resources.assets"
-        r = subprocess.run([sys.executable, "-I", str(HERE / "patch_language_name.py"), str(src), str(dst)],
+        r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "patch_language_name.py"), str(src), str(dst)],
                            capture_output=True, text=True)
         print(r.stdout.strip())
         check("tool runs on real file", r.returncode == 0)

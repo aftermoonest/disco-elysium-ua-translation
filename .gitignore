@@ -17,3 +17,5 @@ translation/
 /TASKS.md
 /docs/MY_GUIDE.uk.md
 /docs/GUIDE.md
+# Crowdin export (full game text): local only
+/crowdin/

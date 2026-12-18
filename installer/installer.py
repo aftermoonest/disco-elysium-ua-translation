@@ -76,6 +76,9 @@ T = {
         "cancelled": "Скасовано.",
         "error": "Помилка: {0}",
         "wait": "Зачекайте…",
+        "no_window": "Графічне вікно на цьому Mac недоступне: Tk у системному Python від Apple аварійно завершується на macOS 26. "
+                     "Працюємо в текстовому режимі, далі буде запит на встановлення. "
+                     "Щоб видалити переклад: python3 installer.py --cli remove",
     },
     "en": {
         "title": "Disco Elysium — Ukrainian translation",
@@ -120,6 +123,9 @@ T = {
         "cancelled": "Cancelled.",
         "error": "Error: {0}",
         "wait": "Please wait…",
+        "no_window": "The window is not available on this Mac: Tk in Apple's system Python aborts on macOS 26. "
+                     "Using text mode; you will be asked to confirm the installation. "
+                     "To remove the translation: python3 installer.py --cli remove",
     },
 }
 
@@ -331,6 +337,9 @@ def game_running():
             return "disco.exe" in out.lower()
         if system == "Linux":
             out = subprocess.run(["pgrep", "-fi", "disco.exe"], capture_output=True, text=True, timeout=15).stdout.split()
+            return any(int(p) != os.getpid() for p in out)
+        if system == "Darwin":
+            out = subprocess.run(["pgrep", "-f", "disco.app/Contents/MacOS"], capture_output=True, text=True, timeout=15).stdout.split()
             return any(int(p) != os.getpid() for p in out)
     except Exception:
         pass
@@ -751,6 +760,22 @@ def run_gui(args, lang):
     return 0
 
 
+def tk_would_abort():
+    """True where Tk is known to abort the whole process (uncatchable): Apple's own Python (Xcode / Command Line Tools,
+    Python 3.9 + Apple's Tk 8.5) on macOS 26 prints "macOS 26 (2603) or later required, have instead 16 (1603)" and aborts,
+    because that Python runs in a compatibility mode that reports the system as version 16.
+    Decided from paths and the OS version only, WITHOUT importing tkinter. DISCO_UA_FORCE_GUI=1 skips the guard."""
+    if platform.system() != "Darwin" or os.environ.get("DISCO_UA_FORCE_GUI"):
+        return False
+    try:
+        major = int(platform.mac_ver()[0].split(".")[0])
+    except (ValueError, IndexError):
+        return False
+    where = os.path.realpath(sys.base_prefix) + " " + os.path.realpath(sys.executable)
+    apple_python = any(m in where for m in ("/Xcode.app/", "/CommandLineTools/", "/System/Library/"))
+    return major == 16 or (major >= 26 and apple_python)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Disco Elysium Ukrainian translation installer")
     ap.add_argument("--cli", action="store_true", help="text mode instead of the window")
@@ -772,6 +797,10 @@ def main(argv=None):
     if args.command or args.cli:
         if not args.command:
             ap.error("--cli needs a command: install | remove | info | collect-info")
+        return run_cli(args, tr)
+    if tk_would_abort():
+        print(tr("no_window"))
+        args.command = "install"
         return run_cli(args, tr)
     try:
         return run_gui(args, lang)
