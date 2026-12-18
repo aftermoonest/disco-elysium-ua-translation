@@ -370,6 +370,12 @@ class Engine:
     def analyse(self):
         """Return (variant, per-file info) for the first variant that matches, else (None, None)."""
         self.updated_files = []
+        # Hashes any variant knows for a path (several variants may cover the same data dir, one per game build).
+        known = {}
+        for v in self.variants:
+            for f in v.files:
+                if f["kind"] == "patch":
+                    known.setdefault(f["path"], set()).update((f["orig"], f["new"]))
         for v in self.variants:
             data_dir = v.data_dir(self.game_dir)
             if data_dir is None:
@@ -381,7 +387,8 @@ class Engine:
                 if f["kind"] == "patch" and entry["live_sha"] not in (None, f["orig"], f["new"]):
                     # Never rebuild from a backup of an OLDER game version over a newer file:
                     # mixing files from two game builds breaks the game.
-                    self.updated_files.append(f["path"])
+                    if entry["live_sha"] not in known[f["path"]] and f["path"] not in self.updated_files:
+                        self.updated_files.append(f["path"])
                     ok = False
                     continue
                 if f["kind"] == "patch":
@@ -423,6 +430,14 @@ class Engine:
                 return True
         return False
 
+    @staticmethod
+    def _stale_backup(f, live_sha, bak, ours):
+        """True if the backup of `f` is not this build's original while the live file is the game's current original."""
+        if f["kind"] == "patch":
+            return live_sha == f["orig"] and sha256_file(bak) != f["orig"]
+        # replace-kind: no original hash in the manifest; a live file that is none of our bundles is the game's own
+        return live_sha is not None and live_sha not in ours and sha256_file(bak) != live_sha
+
     def collect_info(self):
         lines = [f"platform: {platform.platform()}", f"game dir: {self.game_dir}", f"package version: {self.manifest['mod_version']}"]
         seen = set()
@@ -463,13 +478,22 @@ class Engine:
                 raise RuntimeError(self.tr("verify_fail", f["path"]))
             todo.append((e, new))
         # 2) backups
+        old_state = self.installed_state()
+        ours = {f["new"] for x in self.variants for f in x.files}
+        ours.update(x.get("new") for x in (old_state or {}).get("files", []))
         files_state = []
         for e, new in todo:
             f, live = e["file"], e["live"]
             bak = self.backup_dir / f["path"]
             had_backup = bak.exists()
             created = not live.exists()
-            if not had_backup and not created:
+            if had_backup and not created and self._stale_backup(f, e["live_sha"], bak, ours):
+                # The backup is the original of ANOTHER game build (e.g. kept from before a Steam update) while the live
+                # file is the current game's own: replace it, or Remove would put old-build files back.
+                self._say("backup", f["path"])
+                if not self.dry:
+                    atomic_write(bak, live.read_bytes())
+            elif not had_backup and not created:
                 self._say("backup", f["path"])
                 if not self.dry:
                     bak.parent.mkdir(parents=True, exist_ok=True)
@@ -489,8 +513,7 @@ class Engine:
             for e, new in todo:
                 if sha256_file(e["live"]) != e["file"]["new"]:
                     raise RuntimeError(self.tr("verify_fail", e["file"]["path"]))
-            old_state = self.installed_state()
-            prev = {x["path"]: x for x in (old_state or {}).get("files", [])}
+            prev ={x["path"]: x for x in (old_state or {}).get("files", [])}
             for x in files_state:  # keep earlier backup/created flags when updating over an older install
                 p = prev.get(x["path"])
                 if p:

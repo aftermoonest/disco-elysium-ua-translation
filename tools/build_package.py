@@ -1,6 +1,13 @@
-"""Build the installer package (patches + data files) from the snapshot of the modded game.
+r"""Build the installer package (patches + data files) from the snapshot of the modded game.
 
 Usage: python -I tools/build_package.py [snapshot dir] [--version X.Y.Z] [--dist DIR] [--exe path\to\installer.exe]
+                                       [--variant-id ID] [--carry OLD_PACKAGE_DIR]
+
+--variant-id: id of the Windows variant built here (default windows-steam-final-cut). Give a new id when the game
+  build changed, so the previous build can be carried along under its old id.
+--carry: a previous release's package/ folder (with manifest.json). Its variants are kept as they are (patch files
+  copied, shared data files re-checked by SHA-256), after the variant built here, so older game builds stay supported.
+  The installer picks the first variant whose files match the game.
 
 Output (git-ignored), DIR defaults to dist:
   DIR/DiscoElysium_UA_installer/installer.py, README.uk.md, README.en.md
@@ -35,14 +42,42 @@ FILES = [
     ("level2", "patch", BACKUP / "level2"),
     ("il2cpp_data/Metadata/global-metadata.dat", "patch", BACKUP / "metadata" / "global-metadata.dat"),
     (B + "collage/shared", "patch", BACKUP / "collage" / "shared"),
+    ("sharedassets0.assets", "patch", BACKUP / "sharedassets0.assets"),  # Ї in the language list (patch_settings_font.py)
     (B + "lockits/german", "replace", None),
     (B + "images/german", "replace", None),
     (B + "fonts/english", "replace", None),
 ]
+OPTIONAL = {"sharedassets0.assets"}  # added later: older snapshots do not have it
 
 
 def sha(b):
     return hashlib.sha256(b).hexdigest()
+
+
+def carry_variants(old_pkg, out, taken):
+    """Keep the variants of a previous package (other game builds / platforms) unchanged, with their patch files.
+    Data files are shared with the new package when their bytes are the same, otherwise copied."""
+    old = json.loads((old_pkg / "manifest.json").read_text(encoding="utf-8"))
+    kept = []
+    for v in old["variants"]:
+        assert v["id"] not in taken, f"variant id {v['id']} is already used; build the new one with another --variant-id"
+        taken.add(v["id"])
+        for f in v["files"]:
+            if f["kind"] == "patch":
+                dst = out / "package" / f["patch"]
+                assert not dst.exists(), f"patch file name clash: {f['patch']}"
+                shutil.copy2(old_pkg / f["patch"], dst)
+            else:
+                src, dst = old_pkg / f["data"], out / "package" / f["data"]
+                assert sha(src.read_bytes()) == f["new"], f"{src} does not match its manifest entry"
+                if dst.exists():
+                    assert sha(dst.read_bytes()) == f["new"], f"data file {f['data']} differs between the packages"
+                else:
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, dst)
+        print(f"  carried variant {v['id']} ({len(v['files'])} files) from {old_pkg}")
+        kept.append(v)
+    return kept
 
 
 def load_installer():
@@ -62,7 +97,9 @@ def main():
     version = opt("--version", "1.0")
     dist = ROOT / opt("--dist", "dist")
     exe = opt("--exe")
-    skip = {version, opt("--dist"), exe, "--version", "--dist", "--exe"}
+    variant_id = opt("--variant-id", "windows-steam-final-cut")
+    carry = opt("--carry")
+    skip = {version, opt("--dist"), exe, variant_id, carry, "--version", "--dist", "--exe", "--variant-id", "--carry"}
     args = [a for a in sys.argv[1:] if a not in skip]
     snaps = sorted((ROOT / "work" / "snapshot").iterdir())
     snap = Path(args[0]) if args else snaps[-1]
@@ -79,12 +116,16 @@ def main():
 
     files = []
     for rel, kind, orig_path in FILES:
+        if rel in OPTIONAL and not (snap / rel).exists():
+            print(f"  skip    {rel:60} (not in this snapshot)")
+            continue
         new = (snap / rel).read_bytes()
         entry = {"path": rel, "kind": kind, "new": sha(new), "size": len(new)}
         if kind == "patch":
             old = orig_path.read_bytes()
             patch = bsdiff4.diff(old, new)
-            pname = "patches/" + rel.replace("/", "__") + ".bsdiff"
+            prefix = "" if variant_id == "windows-steam-final-cut" else variant_id + "__"
+            pname = "patches/" + prefix + rel.replace("/", "__") + ".bsdiff"
             (out / "package" / pname).write_bytes(patch)
             assert inst.bspatch(old, patch) == new, f"pure-Python bspatch mismatch for {rel}"
             entry.update(orig=sha(old), orig_size=len(old), patch=pname)
@@ -97,8 +138,10 @@ def main():
             print(f"  replace {rel:60} {len(new):>11,} B")
         files.append(entry)
 
-    manifest = {"mod_version": version, "game": "Disco Elysium",
-                "variants": [{"id": "windows-steam-final-cut", "data_dirs": ["disco_Data"], "files": files}]}
+    variants = [{"id": variant_id, "data_dirs": ["disco_Data"], "files": files}]
+    if carry:
+        variants += carry_variants(Path(carry), out, {v["id"] for v in variants})
+    manifest = {"mod_version": version, "game": "Disco Elysium", "variants": variants}
     (out / "package" / "manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
 
     def make_zip(path, extra, skip_names=()):

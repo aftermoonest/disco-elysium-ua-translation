@@ -3,6 +3,8 @@
 Usage: python -I tools/test_installer.py
 Builds work/testgame/Disco Elysium/disco_Data from the ORIGINAL files (work/backup) + the previous mod bundles from
 the release folder, then runs the installer in text mode against it.
+UA_PREVIOUS_MOD=<dir> takes the three bundles (lockits/german, images/german, fonts/english) from another folder,
+e.g. the game's own AssetBundles/Windows folder when the old release folder is not at hand.
 """
 import hashlib
 import json
@@ -22,11 +24,13 @@ FILES = MAN["variants"][0]["files"]
 GAME = ROOT / "work" / os.environ.get("UA_TESTGAME", "testgame") / "Disco Elysium"
 DATA = GAME / "disco_Data"
 BACKUP = ROOT / "work" / "backup"
-REL = ROOT / "Disco Elysium  Ukrainian translation"
+REL = Path(os.environ.get("UA_PREVIOUS_MOD", ROOT / "Disco Elysium  Ukrainian translation"))
 B = "StreamingAssets/AssetBundles/Windows/"
 PREVIOUS_MOD = {B + "lockits/german": REL / "lockits/german", B + "images/german": REL / "images/german", B + "fonts/english": REL / "fonts/english"}
 ORIG_SRC = {"resources.assets": BACKUP / "resources.assets", "level0": BACKUP / "level/level0", "level2": BACKUP / "level2",
-            "il2cpp_data/Metadata/global-metadata.dat": BACKUP / "metadata/global-metadata.dat", B + "collage/shared": BACKUP / "collage/shared"}
+            "il2cpp_data/Metadata/global-metadata.dat": BACKUP / "metadata/global-metadata.dat", B + "collage/shared": BACKUP / "collage/shared",
+            "sharedassets0.assets": BACKUP / "sharedassets0.assets"}
+ORIG_SRC = {k: v for k, v in ORIG_SRC.items() if k in {f["path"] for f in FILES}}
 
 CMD = [EXE] if EXE else [sys.executable, "-I", str(PKG / "installer.py")]
 fails = []

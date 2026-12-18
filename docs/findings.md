@@ -131,3 +131,65 @@ Platform plan: Windows Steam (tested here), Steam Deck/Linux = Proton uses the s
 - Checked against another team's modified package of this translation (sent to Oleksii by a player; not in the repo):
   starting from their resources.assets with the slot set back to "Deutsch", our tool reproduces their file byte for byte.
 - In-game check on the new build is still to do (part of the 1.1 hand-over).
+
+## 2026-12-18: build 26155564 — what changed, rebuilt patches, second Windows variant
+- Clean files of the new build (Steam, Unity still 2020.3.12f1, IL2CPP metadata v27) vs the 1.1 manifest originals:
+  changed `resources.assets` (same size 3,444,764), `level0` (same size 10,940), `level2` (5,134,712 -> 5,135,088),
+  `global-metadata.dat` (12,380,944 -> 12,390,952). `collage/shared` is unchanged (sha256 8e234998…).
+- Patch targets in the new build: resources.assets 3005/3010 (skill labels) and 3000 (LanguagesNamesLockit) unchanged;
+  level0 LOADING text still path_id 49 (110/110); **level2 INT label moved 25140 -> 25142** (same PPtr (2, 9785) at
+  0x8C; PSY 25702 null); metadata literal "WIRD GELADEN" is now entry #14129 (was #14127), still exactly one.
+  The master versions of patch_int_label/patch_splash_fontsize used fixed path ids; the content-based versions from
+  the macOS branch work unchanged on the new build (taken over byte-identical).
+- The three drop-in bundles are still format-compatible: same object set / path ids / container names, identical type
+  trees and script hashes (LanguageSourceAsset, TMP_FontAsset). New lockit terms in the game: 120 GeneralLockit
+  `Conversation/<id>/{Title,Description}` (new "Modus Mullen" easter-egg conversations, internal names) and 1 dialogue
+  term (`/`). They are untranslated in our lockits/german (German/empty fallback); no UI/start-flow keys among them.
+  Our lockit keeps 3,152 legacy `Conversations/0x…` terms the game no longer has (harmless).
+- Rebuilt with the existing tools from the new originals: objects changed = resources.assets {3000, 3005},
+  level0 {49}, level2 {25142}, metadata 4 bytes of one literal entry + 24 appended bytes; everything else byte-identical.
+  `collage/shared` rebuilt from `tools/collage_translations.py` reproduces the 1.1 file byte for byte (5a580b6a…).
+- Package: new variant `windows-steam-final-cut-b26155564` first, the 1.1 variants (`windows-steam-final-cut` for build
+  23980936, `macos-steam-final-cut`) carried over unchanged with `build_package.py --carry`.
+- Installer fix: after an update over an installed old version, `_ua_backup` held OLD-build originals and a new install
+  did not refresh them, so Remove would have written old-build files over the new build. Install now replaces a backup
+  that is not this build's original when the live file is (patch kind: by orig hash; replace kind: live file is none
+  of our bundles). `updated_files` only lists files no variant knows. Covered by tools/test_game_update.py.
+- Reported black screen after character creation: it came from the LBK Launcher package (catalog "1.2.0", 14.87 MB,
+  updated 2026-10-20), which copies WHOLE `resources.assets` and `sharedassets0.assets` (+ the 3 bundles) instead of
+  patching — i.e. old-build game files over build 26155564. Not reproduced in game (the archive was not available);
+  the upstream installer never mixes builds (it refuses unknown versions).
+- In-game check of package 1.2 on build 26155564 (2026-12-18, Windows/Steam): installed variant
+  windows-steam-final-cut-b26155564 (all 8 hashes OK); game started with Українська already selected, Thinker
+  archetype -> intro -> Whirling-int-f2 loaded (Player.log: StartupLanguage German, NewGameMode, no new errors; the
+  `MouseOverHighlight.RefreshHighlightMaterials` NullReferenceException also appears in a clean English run).
+  Settings screen scale correct; skill names / ІНТЕЛЕКТ without squares.
+- Known issue (from PR #3, not from the update): the language list shows "УКРА НСЬКА" (Ї missing). Language names are
+  drawn with small dedicated fonts in sharedassets0.assets: "Settings Dobra-Book SDF" (248, Latin, fallbacks 250, 251,
+  252, 253, 249) and "Settings NotoSansHans-Bold SDF" (251, 256x256 atlas, the only Cyrillic one: Russian letters only,
+  no Ї/І/Є/Ґ and no Latin Ï). Fixing it needs a new glyph in that atlas, i.e. patching sharedassets0.assets (+ its
+  texture) — separate task. This also explains why the LBK package ships a whole sharedassets0.assets.
+
+## 2026-12-18: Ї in the language list fixed; glyph audit of the Ukrainian text
+- The four language labels of the settings (level2 MonoBehaviours 19640, 19647, 19778, 19797) use
+  sharedassets0.assets font 251 "Settings NotoSansHans-Bold SDF" (static 256x256 Alpha8 SDFAA atlas, padding 3,
+  point size 24; texture path_id 13 streamed from sharedassets0.assets.resS). The copies of the Settings fonts in
+  StreamingAssets/.../shared/content.bundle are not referenced by these labels.
+- `tools/patch_settings_font.py` adds Ї (U+0407) and ї (U+0457) built from the font's own "I"/"i" stem and two dots of
+  "i" (SDF union), with the same pixel-to-unit mapping as I/i; writes the atlas inline into sharedassets0.assets
+  (.resS untouched). Changed objects: 13 (Texture2D), 251 (font). build_package.py: sharedassets0.assets is a new
+  (optional) patch file, needs `work/backup/sharedassets0.assets` + `.resS` next to it.
+- Audit (all characters of the UA lockits vs the fonts that draw them, with TMP fallback chains: mod fonts ->
+  shared/content.bundle "Special Characters NotoSansSymbols-2" -> NotoSans-Medium (Latin/Greek), CJK, Roboto):
+  * Dobra/SinaNova (all normal text) cover all Ukrainian letters. Not covered, so invisible, in ~50 lines:
+    Russian letters э (23 terms, mostly "фэльв"), ё (3), Ё (1), Ы (1); combining marks U+0301 stress (12 terms),
+    U+0306/U+0308 (1 line, decomposed й/ї: Dialogue Text/0x0100000F00011801); → (Dialogue Text/0x0100002700000069),
+    ˮ (0x0100005A00006002), ² (VISCAL_SAMARAN_ACCELERATION_EQUATION). Text fixes for the translation, not fonts.
+  * CoreSansES Light SDF (HUD abbreviations, "GulimChe SDF" term) lacks Є/є/Ґ/ґ; current HUD texts (ДУМ, ПЕР, ІНВ, ЖУР,
+    День, ЗАКРИТИ ▼?) do not use them. ▼ is not covered anywhere (Russian original has the same text).
+  * Dyslexic option: FontsLockitGerman maps "Dyslexic SDF" to OpenDyslexic3 (mod bundle), which has NO Cyrillic and
+    its fallbacks have none either -> with "Шрифт для дислексії" on, Ukrainian text is not drawn. Fix would be a
+    FontsLockitGerman change (e.g. map the Dyslexic terms to Dobra or to Cyrillic dyslexic fonts) — not done.
+  * Collage texts (work/collage_ua.json) are fully covered by Dobra-Medium / SinaNova-Medium.
+- In-game check (2026-12-18): installed over the previous 1.2 install (update path; sharedassets0.assets backed up,
+  hash == package); settings show "УКРАЇНСЬКА" with Ї — confirmed by the tester.

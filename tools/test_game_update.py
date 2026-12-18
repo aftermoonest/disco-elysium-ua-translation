@@ -5,7 +5,9 @@ Builds a fake package (one patch-kind file, one replace-kind bundle) and a fake 
 simulates a Steam update that replaces both files with a newer build, and checks that:
   - status/info report "game was updated" instead of offering to (re)install,
   - install refuses and changes nothing (it must never rebuild an OLD-build file from the backup over a newer one),
-  - remove keeps the files the game updated and removes the backup.
+  - remove keeps the files the game updated and removes the backup,
+  - with a package that has one variant per game build: each build gets its own variant, and installing over an
+    old-build install after an update replaces the stale backups, so Remove never restores old-build files.
 """
 import bz2
 import hashlib
@@ -119,6 +121,82 @@ try:
     rc, out = run("remove", "-y")
     check("v1.0 state: updated file kept, untouched bundle restored",
           rc == 0 and files() == {"res": new_res, "lockit": orig_lockit}, out)
+
+    # ---- a newer package with one variant per game build (new build first, old build carried along)
+    mod_res2 = b"UKRAINIAN resources v2" * 50
+    (pkg / "patches" / "b2__resources.assets.bsdiff").write_bytes(trivial_bsdiff(mod_res2))
+    old_variant = manifest["variants"][0]
+    new_variant = {"id": "test-b2", "data_dirs": ["disco_Data"], "files": [
+        {"path": "resources.assets", "kind": "patch", "orig": sha(new_res), "new": sha(mod_res2), "patch": "patches/b2__resources.assets.bsdiff"},
+        old_variant["files"][1]]}
+    v1_manifest = json.dumps(manifest)
+    two = json.dumps({"mod_version": "1.2", "variants": [new_variant, old_variant]})
+
+    def use(m):
+        (pkg / "manifest.json").write_text(m, encoding="utf-8")
+
+    def set_game(res, lockit):
+        shutil.rmtree(game_dir_backup, ignore_errors=True)
+        (data / "resources.assets").write_bytes(res)
+        (data / B / "lockits" / "german").write_bytes(lockit)
+
+    game_dir_backup = game / "_ua_backup"
+    use(two)
+    set_game(orig_res, orig_lockit)
+    rc, out = run("install", "-y")
+    check("2 variants: old build still installs (old variant)", rc == 0 and files() == {"res": mod_res, "lockit": mod_lockit}, out)
+    run("remove", "-y")
+    set_game(new_res, orig_lockit)
+    rc, out = run("info")
+    check("2 variants: new build is not reported as 'updated'", "game was updated" not in out and "original" in out, out)
+    rc, out = run("install", "-y")
+    check("2 variants: new build installs (new variant)", rc == 0 and files() == {"res": mod_res2, "lockit": mod_lockit}, out)
+    rc, out = run("remove", "-y")
+    check("2 variants: remove restores the new build's originals", rc == 0 and files() == {"res": new_res, "lockit": orig_lockit}, out)
+
+    # old package installed on the old build, then Steam updates resources.assets (bundle untouched), then the new package
+    use(v1_manifest)
+    set_game(orig_res, orig_lockit)
+    run("install", "-y")
+    (data / "resources.assets").write_bytes(new_res)
+    use(two)
+    rc, out = run("install", "-y")
+    check("update over an old install: new variant installed", rc == 0 and files() == {"res": mod_res2, "lockit": mod_lockit}, out)
+    check("stale old-build backup replaced by the new original",
+          (game_dir_backup / "resources.assets").read_bytes() == new_res
+          and (game_dir_backup / B / "lockits" / "german").read_bytes() == orig_lockit, out)
+    rc, out = run("remove", "-y")
+    check("remove after that restores NEW-build files, never old ones",
+          rc == 0 and files() == {"res": new_res, "lockit": orig_lockit}, out)
+
+    # same, but the update also replaced the bundle with the game's new original
+    new_lockit = b"GERMAN lockit v2" * 50
+    use(v1_manifest)
+    set_game(orig_res, orig_lockit)
+    run("install", "-y")
+    (data / "resources.assets").write_bytes(new_res)
+    (data / B / "lockits" / "german").write_bytes(new_lockit)
+    use(two)
+    rc, out = run("install", "-y")
+    rc2, out2 = run("remove", "-y")
+    check("updated bundle: backup refreshed, remove gives the new build back",
+          rc == 0 and rc2 == 0 and files() == {"res": new_res, "lockit": new_lockit}, out + out2)
+
+    # re-install of the same package keeps the original backups (no refresh from our own files)
+    set_game(new_res, orig_lockit)
+    run("install", "-y")
+    rc, out = run("install", "-y")
+    check("re-install keeps original backups",
+          rc == 0 and (game_dir_backup / "resources.assets").read_bytes() == new_res
+          and (game_dir_backup / B / "lockits" / "german").read_bytes() == orig_lockit, out)
+
+    # a build no variant knows is still refused without touching anything
+    run("remove", "-y")
+    unknown = b"ORIGINAL resources v3" * 50
+    set_game(unknown, orig_lockit)
+    rc, out = run("install", "-y")
+    check("unknown build refused with 2 variants", rc != 0 and "Unknown game version" in out
+          and files() == {"res": unknown, "lockit": orig_lockit}, out)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
