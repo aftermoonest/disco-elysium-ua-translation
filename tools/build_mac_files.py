@@ -23,7 +23,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 B_WIN, B_MAC = "StreamingAssets/AssetBundles/Windows/", "StreamingAssets/AssetBundles/OSX/"
-GAME_FILES = ["resources.assets", "level0", "level2", "il2cpp_data/Metadata/global-metadata.dat", B_MAC + "collage/shared"]
+GAME_FILES = ["resources.assets", "level0", "level2", "il2cpp_data/Metadata/global-metadata.dat", B_MAC + "collage/shared",
+              "sharedassets0.assets"]
 BUNDLES = ["lockits/german", "images/german", "fonts/english"]
 
 
@@ -83,20 +84,26 @@ def main():
     mod_lockit = pkg / "data" / (B_WIN + "lockits/german")
     translations = ROOT / "work" / "collage_ua.json"
 
-    print("1/6 resources.assets (skill labels)")
-    run(TOOLS / "patch_skill_labels.py", data / "resources.assets", files / "resources.assets",
+    print("1/7 resources.assets (skill labels, then the language menu label \"Українська\")")
+    tmp = out / "tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    run(TOOLS / "patch_skill_labels.py", data / "resources.assets", tmp / "resources_skills.assets",
         ab / "lockits/russian", mod_lockit)
-    print("2/6 level0 (splash font size)")
+    run(TOOLS / "patch_language_name.py", tmp / "resources_skills.assets", files / "resources.assets")
+    print("2/7 level0 (splash font size)")
     run(TOOLS / "patch_splash_fontsize.py", data / "level0", files / "level0", "80")
-    print("3/6 level2 (INTELLECT label)")
+    print("3/7 level2 (INTELLECT label)")
     run(TOOLS / "patch_int_label.py", data / "level2", files / "level2")
-    print("4/6 global-metadata.dat (loading text)")
+    print("4/7 global-metadata.dat (loading text)")
     run(TOOLS / "patch_metadata_literal.py", data / "il2cpp_data/Metadata/global-metadata.dat",
         files / "il2cpp_data/Metadata/global-metadata.dat", "WIRD GELADEN", "ЗАВАНТАЖЕННЯ")
-    print("5/6 collage/shared")
+    print("5/7 collage/shared")
     run(TOOLS / "collage_translations.py")
     run(TOOLS / "patch_collage_lockit.py", ab / "collage/shared", translations, files / B_MAC / "collage/shared")
-    print("6/6 translation bundles (from the Windows package)")
+    print("6/7 sharedassets0.assets (Ї/ї in the language list font)")
+    # patch_settings_font.py needs sharedassets0.assets.resS next to its input: the game folder has it.
+    run(TOOLS / "patch_settings_font.py", data / "sharedassets0.assets", ab / "fonts/russian", files / "sharedassets0.assets")
+    print("7/7 translation bundles (from the Windows package)")
     for b in BUNDLES:
         dst = files / B_MAC / b
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -121,7 +128,7 @@ def main():
                 shutil.copy2(data / rel, backup / rel)
             shutil.copy2(files / rel, data / rel)
             print("  installed", rel)
-        print("Done. Start the game and pick Deutsch. To undo: --restore (or Steam: Verify integrity).")
+        print("Done. Start the game and pick Українська (the German slot). To undo: --restore (or Steam: Verify integrity).")
     else:
         print("\nNothing was changed in the game. Add --install to install (with backup).")
     return 0

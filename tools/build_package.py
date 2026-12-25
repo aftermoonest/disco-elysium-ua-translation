@@ -52,7 +52,8 @@ OPTIONAL = {"sharedassets0.assets"}  # added later: older snapshots do not have 
 
 B_MAC = "StreamingAssets/AssetBundles/OSX/"
 MAC_DIR = ROOT / "work" / "mac_build"  # made on a Mac by tools/build_mac_files.py (+ --install, which keeps work/mac_build/originals)
-MAC_PATCHES = ["resources.assets", "level0", "level2", "il2cpp_data/Metadata/global-metadata.dat", B_MAC + "collage/shared"]
+MAC_PATCHES = ["resources.assets", "level0", "level2", "il2cpp_data/Metadata/global-metadata.dat", B_MAC + "collage/shared",
+               "sharedassets0.assets"]  # sharedassets0: Ї in the language list (older mac builds may lack it)
 MAC_BUNDLES = ["lockits/german", "images/german", "fonts/english"]  # byte-identical to the Windows bundles
 
 
@@ -66,6 +67,9 @@ def mac_variant(out, win_files, inst):
     by_path = {f["path"]: f for f in win_files}
     files = []
     for rel in MAC_PATCHES:
+        if rel not in report:  # mac_build made before sharedassets0.assets was added
+            print(f"  !! mac {rel}: not in report.json, skipped (re-run tools/build_mac_files.py on the Mac)")
+            continue
         old, new = (MAC_DIR / "originals" / rel).read_bytes(), (MAC_DIR / "files" / rel).read_bytes()
         assert sha(old) == report[rel]["orig"] and sha(new) == report[rel]["new"], f"mac_build/{rel} does not match report.json"
         patch = bsdiff4.diff(old, new)
